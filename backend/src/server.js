@@ -1,7 +1,8 @@
 // Máy chủ: phục vụ giao diện trong thư mục frontend và các đường dẫn /api.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { extname, isAbsolute, join, normalize, dirname, parse, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces, hostname, tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ const TYPES = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
-const HEAD = {
+const BASE = {
   'Content-Security-Policy':
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'X-Content-Type-Options': 'nosniff',
@@ -32,16 +33,22 @@ const HEAD = {
 };
 const local = a => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 
-export function createApp(dataDir) {
+// site: tên miền khi chạy trên mạng, sau máy chủ HTTPS (Caddy) ở cùng máy. Để trống là chạy trong spa.
+// backupKey: mã SHA-256 của khóa mà máy ở spa dùng để tự lấy bản sao lưu về.
+export function createApp(dataDir, { site = '', backupKey = '' } = {}) {
+  const online = !!site,
+    COOKIE = online ? '__Host-kon' : 'kon',
+    HEAD = online ? { ...BASE, 'Strict-Transport-Security': 'max-age=31536000' } : BASE;
   const store = openStore(dataDir);
   if (!store.S.cfg) store.replace(fillEmpty);
-  const auth = createAuth(store.db),
+  const auth = createAuth(store.db, online),
     actions = createActions(store),
     extra = (process.env.ALLOWED_HOSTS || '').toLowerCase().split(',').filter(Boolean);
   const okHost = h => {
     const n = String(h || '')
       .toLowerCase()
       .replace(/:\d+$/, '');
+    if (online) return n === site;
     return (
       n === 'localhost' ||
       n === '[::1]' ||
@@ -61,7 +68,7 @@ export function createApp(dataDir) {
       console.error('Không sao lưu được:', e.message);
     }
     const dir = store.S.cfg.bk;
-    if (!dir) return;
+    if (!dir || online) return;
     try {
       if (!existsSync(dir)) throw new Error('Không thấy thư mục. Kiểm tra USB hoặc Google Drive đã mở chưa.');
       bk = { at: store.mirror(dir, force), err: '' };
@@ -84,13 +91,20 @@ export function createApp(dataDir) {
       }
     return [...new Map(l.map(([n, p]) => [p, { name: n, path: join(p, 'Kon Beauty sao luu') }])).values()];
   };
-  const bkInfo = user => ({
+  // Trên mạng: máy ở spa tự lấy bản sao lưu về, quá 2 ngày không lấy thì báo chủ spa.
+  const pulled = () => +store.blob.get('may-spa-lay-sao-luu') || 0;
+  const bkInfo = user =>
+    online
+      ? { online, at: pulled(), err: pulled() < Date.now() - 48 * 36e5 ? 'cu' : '', code: auth.hasCode(user.id) }
+      : bkLocal(user);
+  const bkLocal = user => ({
     dir: store.S.cfg.bk || '',
     ...bk,
     same: !!store.S.cfg.bk && parse(store.S.cfg.bk).root.toLowerCase() === parse(HERE).root.toLowerCase(),
     code: auth.hasCode(user.id),
   });
   function setPlace(v) {
+    if (online) throw new Bad('Web trên mạng không chọn thư mục sao lưu được.');
     const dir = String(v ?? '')
       .trim()
       .replace(/^"(.*)"$/, '$1');
@@ -149,19 +163,53 @@ export function createApp(dataDir) {
     if (!o || typeof o !== 'object') throw new Bad('Yêu cầu không hợp lệ.');
     return o;
   }
+  // Caddy tự ghi địa chỉ thật của khách vào cuối X-Forwarded-For; phần khách tự khai đứng trước nên không tin.
+  const address = req =>
+    (online &&
+      String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .pop()
+        .trim()) ||
+    req.socket.remoteAddress;
+  function backupClient(req, ip) {
+    const miss = auth.limit(ip + '|khoa-sao-luu'),
+      k = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '')?.[1] || '';
+    if (!online || !/^[a-f0-9]{64}$/.test(backupKey) || !timingSafeEqual(createHash('sha256').update(k).digest(), Buffer.from(backupKey, 'hex'))) {
+      miss();
+      throw new Bad('Khóa sao lưu không đúng.', 401);
+    }
+  }
+  async function sendCopy(res) {
+    const tmp = join(tmpdir(), `kon-beauty-${process.pid}-${Date.now()}.db`);
+    let data;
+    try {
+      store.snapshot(tmp);
+      data = await readFile(tmp);
+    } finally {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    }
+    const n = new Date();
+    res.writeHead(200, {
+      ...HEAD,
+      'Cache-Control': 'no-store',
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="kon-beauty-${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}.db"`,
+    });
+    res.end(data);
+  }
   async function api(req, res, url) {
-    const token = /(?:^|;\s*)kon=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1],
+    const token = new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{64})`).exec(req.headers.cookie || '')?.[1],
       user = auth.user(token),
-      ip = req.socket.remoteAddress,
+      ip = address(req),
       at = req.method + ' ' + url.pathname;
     const send = (o, code = 200, h = {}) => {
       res.writeHead(code, { ...HEAD, 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8', ...h });
       res.end(JSON.stringify(o));
     };
-    const cookie = t => ({ 'Set-Cookie': `kon=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${t ? 14 * 3600 : 0}` });
-    if (at === 'GET /api/me') return send({ user, setup: !auth.count(), local: local(ip), v: VERSION });
+    const cookie = t => ({ 'Set-Cookie': `${COOKIE}=${t}; HttpOnly; ${online ? 'Secure; ' : ''}SameSite=Strict; Path=/; Max-Age=${t ? 14 * 3600 : 0}` });
+    if (at === 'GET /api/me') return send({ user, setup: !auth.count(), local: !online && local(ip), online, v: VERSION });
     if (at === 'POST /api/setup') {
-      if (!local(ip)) throw new Bad('Tạo tài khoản đầu tiên trên chính máy đang chạy phần mềm.', 403);
+      if (online || !local(ip)) throw new Bad('Tạo tài khoản đầu tiên trên chính máy đang chạy phần mềm.', 403);
       const o = await body(req),
         t = auth.first(o),
         me = auth.user(t);
@@ -177,6 +225,16 @@ export function createApp(dataDir) {
       await body(req);
       auth.logout(token);
       return send({ ok: true }, 200, cookie(''));
+    }
+    if (at === 'GET /api/backup/pull') {
+      backupClient(req, ip);
+      return sendCopy(res);
+    }
+    if (at === 'POST /api/backup/pulled') {
+      backupClient(req, ip);
+      await body(req);
+      store.blob.put('may-spa-lay-sao-luu', String(Date.now()));
+      return send({ ok: true });
     }
     if (!user) throw new Bad('Phiên đăng nhập đã hết. Đăng nhập lại.', 401);
     if (at === 'GET /api/sync') return send(sync(user, +url.searchParams.get('since') || 0, +(url.searchParams.get('epoch') ?? -1)));
@@ -194,35 +252,18 @@ export function createApp(dataDir) {
     if (user.role !== 'chu') throw new Bad('Chỉ chủ spa được làm thao tác này.', 403);
     if (at === 'GET /api/users') return send(auth.list());
     if (at === 'POST /api/users') {
-      auth.save(await body(req), user);
+      auth.save(await body(req), user, token);
       return send(auth.list());
     }
     if (at === 'POST /api/code') return send({ code: auth.makeCode(user, (await body(req)).password, ip) });
-    if (at === 'GET /api/backup') return send({ ...bkInfo(user), places: places() });
+    if (at === 'GET /api/backup') return send({ ...bkInfo(user), places: online ? [] : places() });
     if (at === 'POST /api/backup') {
       const o = await body(req);
       if ('dir' in o) setPlace(o.dir);
       else save(true);
-      return send({ ...bkInfo(user), places: places() });
+      return send({ ...bkInfo(user), places: online ? [] : places() });
     }
-    if (at === 'GET /api/backup/file') {
-      const tmp = join(tmpdir(), `kon-beauty-${process.pid}-${Date.now()}.db`);
-      let data;
-      try {
-        store.snapshot(tmp);
-        data = await readFile(tmp);
-      } finally {
-        if (existsSync(tmp)) unlinkSync(tmp);
-      }
-      const n = new Date();
-      res.writeHead(200, {
-        ...HEAD,
-        'Cache-Control': 'no-store',
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="kon-beauty-${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}.db"`,
-      });
-      return res.end(data);
-    }
+    if (at === 'GET /api/backup/file') return sendCopy(res);
     if (at === 'POST /api/reset') {
       const o = await body(req);
       if (o.confirm !== 'XOA') throw new Bad('Gõ XOA để xác nhận.');
@@ -262,7 +303,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
   process.env.TZ ||= 'Asia/Ho_Chi_Minh';
   const port = +process.env.PORT || 3210,
     host = process.env.HOST || '127.0.0.1',
-    { server, store, save } = createApp(process.env.DATA_DIR || join(HERE, '../data'));
+    dir = process.env.DATA_DIR || join(HERE, '../data'),
+    site = (process.env.SITE_HOST || '').trim().toLowerCase(),
+    moved = join(dir, 'da-len-mang.txt');
+  // Dữ liệu đã chuyển lên mạng: không chạy bản cũ trên máy này nữa, kẻo số liệu nằm ở hai nơi.
+  if (!site && existsSync(moved)) {
+    console.log(`\n  Web đã chuyển lên mạng: ${readFileSync(moved, 'utf8').trim()}\n  Dữ liệu trên máy này là bản cũ nên không mở nữa.\n`);
+    process.exit(0);
+  }
+  const { server, store, save } = createApp(dir, { site, backupKey: process.env.BACKUP_KEY_SHA256 || '' });
   save();
   setInterval(() => save(), 36e5).unref();
   server.on('error', e => {

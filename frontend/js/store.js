@@ -111,7 +111,7 @@ export async function api(path, data) {
   try {
     r = await fetch(path, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {});
   } catch {
-    throw Object.assign(new Error('Mất kết nối với máy chủ. Kiểm tra phần mềm còn đang chạy không.'), { offline: true });
+    throw Object.assign(new Error('Mất kết nối với máy chủ. Kiểm tra mạng, hoặc phần mềm còn đang chạy không.'), { offline: true });
   }
   const o = await r.json().catch(() => ({ error: 'Máy chủ trả lời không đúng.' }));
   if (!r.ok) {

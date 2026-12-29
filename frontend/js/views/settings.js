@@ -108,7 +108,7 @@ V['cai-dat'] = () => {
       ['tk', 'Tài khoản', '<div class="gap form" id="users"></div>'],
       [
         'luu',
-        'Sao lưu' + (!S.sample && S.bk && (S.bk.err || !S.bk.dir || !S.bk.code) ? ' <i>!</i>' : ''),
+        'Sao lưu' + (!S.sample && S.bk && (S.bk.err || (!S.bk.dir && !S.bk.online) || !S.bk.code) ? ' <i>!</i>' : ''),
         '<div class="card gap form" id="safe"></div><div class="card gap form"><h2>Xóa hoặc nạp lại dữ liệu</h2><p class="s">Trước khi xóa, dữ liệu cũ được sao lưu trong thư mục backend/data/sao-luu.</p><div class="row"><button data-act="reset" data-v="0">Xóa hết để bắt đầu thật</button><button data-act="reset" data-v="1">Nạp dữ liệu mẫu</button></div></div>',
       ],
     ]);
@@ -173,8 +173,13 @@ export async function safe(b) {
     : b.err
       ? `<div class="warn"><span><b>Lần sao lưu gần nhất chưa được</b><br><small>${esc(b.err)}</small></span></div>`
       : `<p class="s">Bản mới nhất: ${tm(b.at)} ngày ${day(b.at)}. Tự chép lại mỗi giờ khi phần mềm đang chạy, giữ 30 ngày.${b.same ? ' Thư mục này nằm cùng ổ đĩa với phần mềm, chỉ an toàn nếu được đồng bộ lên mạng như OneDrive, Google Drive.' : ''}</p>`;
+  const web = `<h2>Sao lưu về máy ở spa</h2>${
+    b.err
+      ? `<div class="warn"><span><b>${b.at ? `Máy ở spa chưa lấy bản sao lưu từ ${tm(b.at)} ngày ${day(b.at)}` : 'Máy ở spa chưa lấy bản sao lưu nào'}</b><br><small>Mở máy ở spa, bấm đúp file "Lay sao luu ve may.bat". Hoặc bấm nút bên dưới để tải về ngay.</small></span></div>`
+      : `<p class="s">Máy ở spa lấy bản mới nhất lúc ${tm(b.at)} ngày ${day(b.at)}. Máy tự lấy mỗi ngày khi đang bật, giữ 60 bản.</p>`
+  }<div class="row"><a class="btn" href="/api/backup/file" download>Tải bản sao lưu</a></div>`;
   $('safe').innerHTML =
-    `<h2>Sao lưu ra ngoài máy</h2>${st}<form id="bk" class="gap"><label>Thư mục trên USB hoặc Google Drive<input name="dir" id="bk-d" value="${esc(b.dir)}" placeholder="Ví dụ: E:\\Kon Beauty sao luu"></label>${b.places.length ? `<div class="pills">${b.places.map(p => `<button type="button" data-act="bkpick" data-v="${esc(p.path)}">${esc(p.name)}</button>`).join('')}</div>` : ''}<p class="err" role="alert"></p><div class="row"><button class="pri">Lưu nơi sao lưu</button>${b.dir ? '<button type="button" data-act="bknow">Sao lưu ngay</button>' : ''}<a class="btn" href="/api/backup/file" download>Tải bản sao lưu</a></div></form><small>Bản sao lưu có tên, số điện thoại và số dư của khách, hãy cất cẩn thận.</small><h2>Mã khôi phục mật khẩu của bạn</h2><p class="s">${b.code ? 'Đã có mã. Tạo mã mới thì mã cũ hết hiệu lực.' : 'Chưa có mã. Nếu quên mật khẩu chủ spa thì sẽ không vào được phần mềm.'}</p><div class="row"><button ${b.code ? '' : 'class="pri"'} data-act="mkcode">${b.code ? 'Tạo mã mới' : 'Tạo mã khôi phục'}</button></div>`;
+    `${b.online ? web : `<h2>Sao lưu ra ngoài máy</h2>${st}<form id="bk" class="gap"><label>Thư mục trên USB hoặc Google Drive<input name="dir" id="bk-d" value="${esc(b.dir)}" placeholder="Ví dụ: E:\\Kon Beauty sao luu"></label>${b.places.length ? `<div class="pills">${b.places.map(p => `<button type="button" data-act="bkpick" data-v="${esc(p.path)}">${esc(p.name)}</button>`).join('')}</div>` : ''}<p class="err" role="alert"></p><div class="row"><button class="pri">Lưu nơi sao lưu</button>${b.dir ? '<button type="button" data-act="bknow">Sao lưu ngay</button>' : ''}<a class="btn" href="/api/backup/file" download>Tải bản sao lưu</a></div></form>`}<small>Bản sao lưu có tên, số điện thoại và số dư của khách, hãy cất cẩn thận.</small><h2>Mã khôi phục mật khẩu của bạn</h2><p class="s">${b.code ? 'Đã có mã. Tạo mã mới thì mã cũ hết hiệu lực.' : 'Chưa có mã. Nếu quên mật khẩu chủ spa thì sẽ không vào được phần mềm.'}</p><div class="row"><button ${b.code ? '' : 'class="pri"'} data-act="mkcode">${b.code ? 'Tạo mã mới' : 'Tạo mã khôi phục'}</button></div>`;
 }
 F.bk = async o => {
   const b = await api('/api/backup', { dir: o.dir });
@@ -202,12 +207,12 @@ export async function users() {
   list = await api('/api/users');
   if (!$('users')) return;
   $('users').innerHTML =
-    `<div class="row sp"><h2 style="margin:0">Tài khoản đăng nhập</h2><button data-act="uform">Thêm tài khoản</button></div><table><tbody>${list.map((u, i) => `<tr class="${u.on ? '' : 'off'}"><td>${esc(u.name)}<br><small>${esc(u.username)}, ${ROLE[u.role].toLowerCase()}${u.on ? '' : ', đã khóa'}</small></td><td class="n"><button data-act="uform" data-i="${i}">Sửa</button></td></tr>`).join('')}</tbody></table>`;
+    `<div class="row sp"><h2 style="margin:0">Tài khoản đăng nhập</h2><button data-act="uform">Thêm tài khoản</button></div><table><tbody>${list.map((u, i) => `<tr class="${u.on ? '' : 'off'}"><td>${esc(u.name)}<br><small>${esc(u.username)}, ${ROLE[u.role].toLowerCase()}${u.on ? '' : ', đã khóa'}</small>${u.weak ? '<br><span class="s">Mật khẩu ngắn, nên đổi sang loại từ 10 ký tự</span>' : ''}</td><td class="n"><button data-act="uform" data-i="${i}">Sửa</button></td></tr>`).join('')}</tbody></table>`;
 }
 export function uForm(i) {
   const u = i == null ? null : list[i];
   dlg(
-    `<form><h2 style="margin:0">${u ? 'Sửa tài khoản' : 'Tài khoản mới'}</h2><label>Tên người dùng<input name="name" id="u-n" value="${esc(u?.name)}"></label><label>Tên đăng nhập<input name="username" id="u-u" autocomplete="off" value="${esc(u?.username)}"></label><label>Vai trò<select name="role" id="u-r"><option value="le">Lễ tân</option><option value="chu" ${u?.role === 'chu' ? 'selected' : ''}>Chủ spa</option></select></label><label>${u ? 'Mật khẩu mới (bỏ trống nếu giữ nguyên)' : 'Mật khẩu, ít nhất 8 ký tự'}<input name="password" id="u-p" type="password" autocomplete="new-password"></label><label class="chk"><input type="checkbox" name="on" id="u-o" ${!u || u.on ? 'checked' : ''}>Được đăng nhập</label>${foot('Lưu tài khoản')}</form>`,
+    `<form><h2 style="margin:0">${u ? 'Sửa tài khoản' : 'Tài khoản mới'}</h2><label>Tên người dùng<input name="name" id="u-n" value="${esc(u?.name)}"></label><label>Tên đăng nhập<input name="username" id="u-u" autocomplete="off" value="${esc(u?.username)}"></label><label>Vai trò<select name="role" id="u-r"><option value="le">Lễ tân</option><option value="chu" ${u?.role === 'chu' ? 'selected' : ''}>Chủ spa</option></select></label><label>${u ? 'Mật khẩu mới (bỏ trống nếu giữ nguyên)' : `Mật khẩu, ít nhất ${S.bk?.online ? 10 : 8} ký tự`}<input name="password" id="u-p" type="password" autocomplete="new-password"></label><label class="chk"><input type="checkbox" name="on" id="u-o" ${!u || u.on ? 'checked' : ''}>Được đăng nhập</label>${foot('Lưu tài khoản')}</form>`,
     async o => {
       await api('/api/users', { id: u?.id, ...o, on: !!o.on });
       toast('Đã lưu tài khoản');

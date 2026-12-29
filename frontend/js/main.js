@@ -181,10 +181,11 @@ async function tick() {
 }
 
 /* Đăng nhập */
+let min = 8;
 function gate(setup, local) {
   document.body.classList.add('out');
   $('gate').innerHTML =
-    `<form id="${setup ? 'setup' : 'login'}"><div class="mark"></div><h1>${setup ? 'Tạo tài khoản chủ spa' : 'Đăng nhập'}</h1>${setup && !local ? '<p>Hãy tạo tài khoản đầu tiên trên chính máy đang chạy phần mềm.</p>' : `${setup ? '<label>Tên của bạn<input name="name" id="g-name" autocomplete="name"></label>' : ''}<label>Tên đăng nhập<input name="username" id="g-user" autocomplete="username" autocapitalize="none"></label><label>Mật khẩu${setup ? ', ít nhất 8 ký tự' : ''}<input name="password" id="g-pass" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}"></label>${setup ? '<label class="chk"><input type="checkbox" name="sample" id="g-sample">Nạp dữ liệu mẫu để dùng thử trước</label>' : ''}<p class="err" role="alert"></p><button class="pri">${setup ? 'Bắt đầu' : 'Đăng nhập'}</button>${setup ? '' : '<button type="button" class="lnk" data-act="forgot">Quên mật khẩu</button>'}`}</form>`;
+    `<form id="${setup ? 'setup' : 'login'}"><div class="mark"></div><h1>${setup ? 'Tạo tài khoản chủ spa' : 'Đăng nhập'}</h1>${setup && !local ? '<p>Hãy tạo tài khoản đầu tiên trên chính máy đang chạy phần mềm.</p>' : `${setup ? '<label>Tên của bạn<input name="name" id="g-name" autocomplete="name"></label>' : ''}<label>Tên đăng nhập<input name="username" id="g-user" autocomplete="username" autocapitalize="none"></label><label>Mật khẩu${setup ? `, ít nhất ${min} ký tự` : ''}<input name="password" id="g-pass" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}"></label>${setup ? '<label class="chk"><input type="checkbox" name="sample" id="g-sample">Nạp dữ liệu mẫu để dùng thử trước</label>' : ''}<p class="err" role="alert"></p><button class="pri">${setup ? 'Bắt đầu' : 'Đăng nhập'}</button>${setup ? '' : '<button type="button" class="lnk" data-act="forgot">Quên mật khẩu</button>'}`}</form>`;
   $('gate').querySelector('input')?.focus();
 }
 F.login = async o => {
@@ -197,7 +198,7 @@ F.setup = async o => {
 };
 A.forgot = () => {
   $('gate').innerHTML =
-    `<form id="recover"><div class="mark"></div><h1>Lấy lại mật khẩu</h1><p>Dùng mã khôi phục chủ spa đã ghi lại. Lễ tân quên mật khẩu thì nhờ chủ spa đặt lại trong Giá và quy định.</p><label>Tên đăng nhập<input name="username" id="g-user" autocomplete="username" autocapitalize="none"></label><label>Mã khôi phục<input name="code" id="g-code" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><label>Mật khẩu mới, ít nhất 8 ký tự<input name="password" id="g-pass" type="password" autocomplete="new-password"></label><p class="err" role="alert"></p><button class="pri">Đổi mật khẩu</button><button type="button" class="lnk" data-act="tologin">Quay lại đăng nhập</button></form>`;
+    `<form id="recover"><div class="mark"></div><h1>Lấy lại mật khẩu</h1><p>Dùng mã khôi phục chủ spa đã ghi lại. Lễ tân quên mật khẩu thì nhờ chủ spa đặt lại trong Giá và quy định.</p><label>Tên đăng nhập<input name="username" id="g-user" autocomplete="username" autocapitalize="none"></label><label>Mã khôi phục<input name="code" id="g-code" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><label>Mật khẩu mới, ít nhất ${min} ký tự<input name="password" id="g-pass" type="password" autocomplete="new-password"></label><p class="err" role="alert"></p><button class="pri">Đổi mật khẩu</button><button type="button" class="lnk" data-act="tologin">Quay lại đăng nhập</button></form>`;
   $('g-user').focus();
 };
 A.tologin = () => gate(false, true);
@@ -244,6 +245,7 @@ A.logout = async () => {
 };
 try {
   const m = await api('/api/me');
+  if (m.online) min = 10;
   if (m.v !== VERSION) outdated(m.v || 0);
   else if (m.user) await enter();
   else gate(m.setup, m.local);

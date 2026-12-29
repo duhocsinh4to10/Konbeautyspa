@@ -13,7 +13,28 @@
 
 Trên máy chính, chạy **Chay cho nhieu may.bat** thay cho file kia. Cửa sổ đen hiện địa chỉ dạng `http://192.168.x.x:3210`, mở địa chỉ đó trên máy hoặc điện thoại thứ hai cùng Wi-Fi. Máy chính phải luôn bật.
 
-Chỉ dùng Wi-Fi riêng của spa, không dùng Wi-Fi cho khách, vì kết nối trong mạng nội bộ chưa được mã hóa. Không mở cổng này ra internet.
+Chỉ dùng Wi-Fi riêng của spa, không dùng Wi-Fi cho khách, vì kết nối trong mạng nội bộ chưa được mã hóa. Không mở cổng này ra internet. Muốn dùng qua internet thì làm theo mục dưới.
+
+## Đưa web lên mạng
+
+Chỉ cần thuê một **VPS** (máy chủ thuê theo tháng), không cần tên miền: Ubuntu 24.04, từ 1 GB RAM, 20 GB ổ đĩa, có IP công khai riêng, đặt tại Việt Nam. Chọn máy mới, không chạy web khác. Nếu nhà cung cấp có sao lưu cả máy hằng tuần thì nên bật. Web mở bằng địa chỉ IP, dạng `https://103.12.34.56`.
+
+Sau đó trên máy ở spa:
+
+1. Đóng cửa sổ đen đang chạy phần mềm.
+2. Bấm đúp **Dua len mang.bat**, nhập địa chỉ IP và mật khẩu root của VPS. Mật khẩu chỉ nhập một lần, không được lưu lại.
+3. Xem lại số khách, số hóa đơn rồi gõ `c` để đồng ý. Vài phút sau web mở được ở `https://` và địa chỉ IP đó. Lưu địa chỉ vào dấu trang trên máy và điện thoại.
+
+File này tự cài HTTPS, tường lửa, tự chạy lại khi máy chủ khởi động lại, chuyển dữ liệu và tài khoản đang có, và tắt việc vào máy chủ bằng mật khẩu. Sau khi xong, hai file "Chay..." trên máy này chỉ mở web, không chạy dữ liệu cũ nữa.
+
+- **Cập nhật phần mềm:** bấm đúp lại **Dua len mang.bat**, chọn 1. Bản mới lỗi thì máy chủ tự quay về bản trước.
+- **Sao lưu:** máy ở spa tự lấy bản sao lưu về thư mục `sao-luu-web` mỗi ngày khi đang bật, giữ 60 bản. Lấy ngay: bấm đúp **Lay sao luu ve may.bat**. Quá 2 ngày chưa lấy thì web nhắc chủ spa.
+- **Khôi phục:** bấm đúp **Dua len mang.bat**, chọn 2, chọn file trong `sao-luu-web`.
+- **Quay về chạy trên máy ở spa:** chép bản sao lưu mới nhất vào theo mục Sao lưu bên dưới, rồi xóa file `backend/data/da-len-mang.txt`.
+- **Giữ kín:** file `deploy/may-chu.json` và thư mục `.ssh` của Windows có khóa vào máy chủ và khóa lấy sao lưu. Không gửi cho ai, không đưa lên GitHub. Mất máy này thì vào máy chủ qua trang quản lý của nhà cung cấp VPS.
+- **HTTPS:** chứng chỉ cho địa chỉ IP có hạn 6 ngày và máy chủ tự gia hạn. Đừng chặn cổng 80 và 443 trong trang quản lý VPS, nếu không vài ngày sau trình duyệt sẽ báo web không an toàn. Gặp cảnh báo đó thì không bấm bỏ qua, hãy kiểm tra máy chủ.
+- Đổi VPS thì địa chỉ web đổi theo. Muốn địa chỉ dễ nhớ thì sau này thêm tên miền được.
+- Mất mạng ở spa thì không vào được web.
 
 ## Trước khi dùng với khách thật
 
@@ -61,7 +82,7 @@ backend/
   src/db.js        các bảng SQLite, ghi theo giao dịch, sao lưu
   src/auth.js      tài khoản, mật khẩu, phiên đăng nhập
   src/seed.js      bảng giá theo menu và dữ liệu mẫu
-  test/            kiểm thử, chạy: cd backend, npm test
+  test/            kiểm thử (app: trong spa, online: trên mạng), chạy: cd backend, npm test
   data/            cơ sở dữ liệu, tự tạo khi chạy, không đưa lên mạng
 frontend/
   index.html, css/, fonts/, img/
@@ -73,6 +94,10 @@ frontend/
   js/ui.js         hộp thoại, bảng, menu, thẻ chuyển phần
   js/icons.js      biểu tượng của menu
   js/views/        từng màn hình
+deploy/
+  dua-len-mang.mjs đưa lên, cập nhật, khôi phục (chạy trên Windows)
+  cai-dat.sh       cài trên máy chủ Ubuntu
+  lay-sao-luu.mjs  lấy bản sao lưu từ web về
 ```
 
-Cấu hình bằng biến môi trường: `PORT` (3210), `HOST` (127.0.0.1), `DATA_DIR`, `ALLOWED_HOSTS`.
+Cấu hình bằng biến môi trường: `PORT` (3210), `HOST` (127.0.0.1), `DATA_DIR`, `ALLOWED_HOSTS`. Trên mạng có thêm `SITE_HOST` (địa chỉ IP hoặc tên miền, bật chế độ trên mạng) và `BACKUP_KEY_SHA256`.
